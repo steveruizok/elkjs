@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017 Kiel University and others.
+ * Copyright (c) 2017, 2025 Kiel University and others.
  * 
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License 2.0 which is available at
@@ -15,6 +15,8 @@
 package org.eclipse.elk.js.linker;
 
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.google.gwt.core.ext.LinkerContext;
 import com.google.gwt.core.ext.TreeLogger;
@@ -26,62 +28,92 @@ import com.google.gwt.core.ext.linker.LinkerOrder;
 import com.google.gwt.dev.util.DefaultTextOutput;
 
 /**
- * A custom linker that creates a plain javascript file
- * that can be used with node.js.
+ * Custom GWT linker producing a self-contained CommonJS / WebWorker / Node worker_threads module,
+ * with link-time V8 hot-path optimizations applied to GWT runtime helpers.
  */
 @LinkerOrder(LinkerOrder.Order.PRIMARY)
 public class NodeJsModuleLinker extends AbstractLinker {
 
+    private static final Pattern FN_SIX_ARGS = Pattern.compile(
+            "^function\\s+([A-Za-z0-9_$]+)\\s*\\(\\s*"
+            + "[A-Za-z0-9_$]+\\s*,\\s*[A-Za-z0-9_$]+\\s*,\\s*"
+            + "[A-Za-z0-9_$]+\\s*,\\s*[A-Za-z0-9_$]+\\s*,\\s*"
+            + "[A-Za-z0-9_$]+\\s*,\\s*[A-Za-z0-9_$]+\\s*\\)\\s*\\{"
+    );
+
     /**
-     * {@inheritDoc}
+     * Replaces GWT's com.google.gwt.lang.Array.copy (which allocates temporary slice/splice arrays
+     * and invokes Array.prototype.splice.apply on every System.arraycopy / ArrayList operation)
+     * with an allocation-free inline loop.
      */
+    private static String optimizeGwtRuntimeJs(final String js) {
+        final int spliceIdx = js.indexOf("Array.prototype.splice.apply(");
+        if (spliceIdx < 0) {
+            return js;
+        }
+        final int fnStart = js.lastIndexOf("function ", spliceIdx);
+        if (fnStart < 0 || spliceIdx - fnStart > 1200) {
+            return js;
+        }
+        final String headerProbe = js.substring(fnStart, Math.min(js.length(), fnStart + 200));
+        final Matcher m = FN_SIX_ARGS.matcher(headerProbe);
+        if (!m.find()) {
+            return js;
+        }
+        final String fnName = m.group(1);
+        final int openBrace = fnStart + m.end() - 1;
+        int depth = 0;
+        int fnEnd = -1;
+        for (int i = openBrace, len = js.length(); i < len; i++) {
+            char ch = js.charAt(i);
+            if (ch == '{') {
+                depth++;
+            } else if (ch == '}') {
+                depth--;
+                if (depth == 0) {
+                    fnEnd = i + 1;
+                    break;
+                }
+            }
+        }
+        if (fnEnd <= spliceIdx) {
+            return js;
+        }
+        final String fastCopy =
+                "function " + fnName + "(s,so,d,do0,n,ov){"
+                + "if(n<=0)return;"
+                + "var i;"
+                + "if(ov){"
+                + "if(s===d&&so<do0){for(i=n-1;i>=0;--i)d[do0+i]=s[so+i];}"
+                + "else{for(i=0;i<n;++i)d[do0+i]=s[so+i];}"
+                + "}else{"
+                + "if(s===d){s=s.slice(so,so+n);so=0;}"
+                + "var oldLen=d.length;"
+                + "for(i=oldLen-1;i>=do0;--i)d[i+n]=d[i];"
+                + "for(i=0;i<n;++i)d[do0+i]=s[so+i];"
+                + "}}";
+        return js.substring(0, fnStart) + fastCopy + js.substring(fnEnd);
+    }
+
+    @Override
     public ArtifactSet link(final TreeLogger logger, final LinkerContext context,
             final ArtifactSet artifacts) throws UnableToCompleteException {
 
         ArtifactSet toReturn = new ArtifactSet(artifacts);
         DefaultTextOutput out = new DefaultTextOutput(true);
 
-        // get compilation result
         Set<CompilationResult> results = artifacts.find(CompilationResult.class);
         CompilationResult result = results.iterator().next();
-        // get the generated javascript
         String[] javaScript = result.getJavaScript();
 
         out.print("'use strict';");
         out.newline();
-        // create dummies for several things requested by gwt
+        out.print("var $wnd = (typeof globalThis !== 'undefined') ? globalThis"
+                + " : (typeof self !== 'undefined' ? self"
+                + " : (typeof window !== 'undefined' ? window"
+                + " : (typeof global !== 'undefined' ? global : {})));");
         out.newline();
-        out.print("// -------------- ");
-        out.print("   FAKE ELEMENTS GWT ASSUMES EXIST");
-        out.print("   -------------- ");
-        out.newline();
-        // node provides most elements of a browser's window
-        out.print("var $wnd;");
-        out.newline();
-        out.print("if (typeof window !== 'undefined')");
-        out.newline();
-        out.print("    $wnd = window");
-        out.newline();
-        out.print("else if (typeof global !== 'undefined')");
-        out.newline();
-        out.print("    $wnd = global // nodejs");
-        out.newline();
-        out.print("else if (typeof self !== 'undefined')");
-        out.newline();
-        out.print("    $wnd = self // web worker");
-        out.newline();
-        out.newline();
-
-        out.print("var $moduleName,");
-        out.newline();
-        out.print("    $moduleBase;");
-        out.newline();
-        out.newline();
-
-        // Workaround for strict mode, see #127
-        out.print("// -------------- ");
-        out.print("   WORKAROUND STRICT MODE, SEE #127 ");
-        out.print("   -------------- ");
+        out.print("var $moduleName, $moduleBase;");
         out.newline();
         if (context.isOutputCompact()) {
             out.print("var g, i, o;");
@@ -89,25 +121,13 @@ public class NodeJsModuleLinker extends AbstractLinker {
             out.print("var _xblockexpression;");
         }
         out.newline();
-        out.newline();
-        
-        out.print("// -------------- ");
-        out.print("   GENERATED CODE ");
-        out.print("   -------------- ");
+
+        out.print(optimizeGwtRuntimeJs(javaScript[0]));
         out.newline();
 
-        // add the generade js to the output
-        out.print(javaScript[0]);
-        out.newline();
-
-        out.print("// -------------- ");
-        out.print("   RUN GWT INITIALIZATION CODE ");
-        out.print("   -------------- ");
-        out.newline();
         out.print("gwtOnLoad(null, '" + context.getModuleName() + "', null);");
         out.newline();
 
-        // the filename of the resulting .js file
         String filename = context.getModuleName() + "-worker.js";
         toReturn.add(emitString(logger, out.toString(), filename));
 
@@ -116,8 +136,6 @@ public class NodeJsModuleLinker extends AbstractLinker {
 
     @Override
     public String getDescription() {
-        return "A linker that generates javascript code that can be"
-                + " used as a node.js module.";
+        return "A linker that generates optimized javascript code usable as a CommonJS or Worker module.";
     }
-
 }

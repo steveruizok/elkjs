@@ -277,7 +277,14 @@ def gwtInputs = [
 task gwtc (type: JavaExec) {
   main = 'com.google.gwt.dev.Compiler'
   classpath { gwtClasspath }
-  args = [ gwtModule, '-war', "$buildDir/dist", '-style', 'PRETTY' ]
+  args = [
+    gwtModule,
+    '-war', "$buildDir/dist",
+    '-style', 'PRETTY',
+    '-optimize', '9',
+    '-setProperty', 'jre.checks.checkLevel=MINIMAL',
+    '-localWorkers', '4'
+  ]
   maxHeapSize = '2G'
 
   inputs.files(gwtInputs)
@@ -287,7 +294,14 @@ task gwtc (type: JavaExec) {
 task gwtcMinified (type: JavaExec) {
   main = 'com.google.gwt.dev.Compiler'
   classpath { gwtClasspath }
-  args = [ gwtModule, '-war', "$buildDir/distMinified" ]
+  args = [
+    gwtModule,
+    '-war', "$buildDir/distMinified",
+    '-optimize', '9',
+    '-setProperty', 'jre.checks.checkLevel=MINIMAL',
+    '-setProperty', 'compiler.stackMode=strip',
+    '-localWorkers', '4'
+  ]
   maxHeapSize = '2G'
 
   inputs.files(gwtInputs)

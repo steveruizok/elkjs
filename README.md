@@ -311,23 +311,21 @@ elk.layout(simpleGraph, {
 
 # Building
 
-[![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io/#https://github.com/kieler/elkjs)
-
-For building, a checkout of the [ELK](https://github.com/eclipse/elk) repository is required
-and should be located in the same directory as the checkout of this repository. Like so:
-
-```
-some_dir/
- ├── elkjs
- └── elk
-```
+This fork uses a **100% pure-JavaScript** layout engine (`src/js/engine/`) — no Java, Gradle, GWT, or sibling `eclipse/elk` checkout is required. (The previous Java/GWT-based optimized branch is preserved on `gwt-optimized`.)
 
 ```bash
 npm install
 npm run build
+npm test
 ```
 
-The generated files are in the `lib` directory.
+The generated files are in `lib/` (`main.js`, `elk.mjs`, `elk.bundled.js`, `elk-api.js`, `elk-worker.js`, `elk-worker.min.js`, and TypeScript declarations).
+
+To run the benchmark and layout-quality scorecard (with a sibling `../elk-models` checkout, or `ELK_MODELS_DIR`):
+
+```bash
+npm run bench
+```
 
 ## Publishing a release
 

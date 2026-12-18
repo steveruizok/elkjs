@@ -1,12 +1,3 @@
-.gradle/
-build/
-gwt-unitCache/
 node_modules/
 lib/
-bin/
-*.sublime-*
-.project
-org.eclipse.buildship.core.prefs
-
-# Generated release evidence
-/build-info.json
+build/

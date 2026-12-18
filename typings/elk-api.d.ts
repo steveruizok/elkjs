@@ -93,6 +93,7 @@ export interface ElkLayoutArguments {
     layoutOptions?: LayoutOptions
     logging?: boolean
     measureExecutionTime?: boolean
+    cache?: boolean
 }
 
 export interface ElkCommonDescription {
@@ -122,9 +123,25 @@ export interface ELK {
         graph: T,
         args?: ElkLayoutArguments
     ): Promise<Omit<T, 'children'> & { children?: (T['children'][number] & ElkNode)[] }>;
+    layoutSync<T extends ElkNode>(
+        graph: T,
+        args?: ElkLayoutArguments
+    ): Omit<T, 'children'> & { children?: (T['children'][number] & ElkNode)[] };
+    layoutBatch<T extends ElkNode>(
+        graphs: T[],
+        args?: ElkLayoutArguments
+    ): Promise<(Omit<T, 'children'> & { children?: (T['children'][number] & ElkNode)[] })[]>;
+    layoutBatchSync<T extends ElkNode>(
+        graphs: T[],
+        args?: ElkLayoutArguments
+    ): (Omit<T, 'children'> & { children?: (T['children'][number] & ElkNode)[] })[];
+    clearCache(): void;
     knownLayoutAlgorithms(): Promise<ElkLayoutAlgorithmDescription[]>
+    knownLayoutAlgorithmsSync(): ElkLayoutAlgorithmDescription[]
     knownLayoutOptions(): Promise<ElkLayoutOptionDescription[]>
+    knownLayoutOptionsSync(): ElkLayoutOptionDescription[]
     knownLayoutCategories(): Promise<ElkLayoutCategoryDescription[]>
+    knownLayoutCategoriesSync(): ElkLayoutCategoryDescription[]
     terminateWorker(): void;
 }
 
@@ -133,6 +150,9 @@ export interface ELKConstructorArguments {
     algorithms?: string[]
     workerUrl?: string
     workerFactory?: (url?: string) => Worker
+    maxWorkers?: number
+    cache?: boolean
+    maxCacheSize?: number
 }
 
 declare const ElkConstructor: {
